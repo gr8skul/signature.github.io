@@ -29,10 +29,10 @@
 <section class="catalog" id="catalog" aria-labelledby="catalogTitle">
 <div class="section-head catalog-heading"><div><h2 id="catalogTitle">Browse products</h2><p id="summaryQuery"></p></div><button id="clear" type="button" class="btn secondary clear-button" hidden>Clear filters</button></div>
 <div id="categories" class="categories" aria-label="Product categories"></div>
-<div class="results-bar"><p id="catalogCount" role="status" aria-live="polite"></p><p id="affiliateDisclosure" class="disclosure"></p></div>
+<div class="results-bar"><p id="catalogCount" role="status" aria-live="polite"></p><p id="affiliateDisclosure" class="disclosure">As an Amazon Associate I earn from qualifying purchases. Prices and availability are shown on Amazon.</p></div>
 <div id="catalogGrid" class="product-grid"></div>
 <div class="empty-state" id="empty" hidden><h3 id="emptyTitle"></h3><p id="emptyText"></p></div>
-<details class="external-fallback" id="fallback" hidden><summary>Search Amazon outside our catalog</summary><p>Amazon search is not filtered by us and may show unrelated products. Review the brand, model, and specifications yourself.</p><a id="fallbackLink" class="btn secondary" target="_blank" rel="noopener">Open unfiltered Amazon search ↗</a></details>
+<details class="external-fallback" id="fallback" hidden><summary>Search outside our catalog</summary><p>Amazon search is not filtered by us and may show unrelated products. Review the brand, model, and specifications yourself.</p><div id="guideFallback" hidden><p id="guideAdvice"></p><p><a id="guideLink">Read our related buying guide</a></p><a id="fallbackLink" class="btn secondary" target="_blank" rel="noopener sponsored">Open unfiltered Amazon search (paid link) ↗</a></div><div id="copyFallback"><label class="main-label" for="fallbackQuery">Your exact search criteria</label><input id="fallbackQuery" class="input" readonly aria-label="Copy these search criteria"><button id="copyQuery" class="btn secondary" type="button" style="margin-top:8px">Copy search</button><p id="copyStatus" role="status"></p></div></details>
 <noscript><p>Enable JavaScript to search this curated catalog.</p></noscript>
 </section>
 <section class="guides" id="guides"><div class="section-head"><div><h2>Buying guides</h2><p>Identify the right item before you buy. Pick a guide for a checklist and a starting search.</p></div></div>
@@ -68,8 +68,8 @@
 const $=id=>document.getElementById(id);
 const clean=x=>String(x||'').trim().replace(/\s+/g,' ');
 // Only original catalog facts and documented identifiers; no live Amazon data is imported.
-// Add an approved Associates ID only after registration and link-format verification.
-const ASSOCIATE_TAG='';
+// Amazon Associates ID assigned to Find Exactly.
+const ASSOCIATE_TAG='findexactly-20';
 const CATALOG=[
  {brand:'HP',model:'3YM57AN',aliases:['67XL','3YM57AN#140'],category:'Printer ink',name:'67XL black ink cartridge',specs:['Black','High yield','Inkjet'],keywords:'printer ink cartridge 67xl original hp single',asin:'B08412PTS8',source:'https://aislegopher.com/p/hp-67xl-black-high-yield-ink-cartridge-3ym57an/26526'},
  {brand:'HP',model:'3YM56AN',aliases:['67','3YM56AN#140'],category:'Printer ink',name:'67 black ink cartridge',specs:['Black','Standard yield','Inkjet'],keywords:'printer ink cartridge 67 original hp single',asin:'B084131T6G',source:'https://www.inkrestock.com/product/?pid=HP-67-Black-Ink-Cartridge-Works-with-HP-DeskJet-1255-2700-4100-Series-HP-ENVY-6000-6400-Series-Eligible-for-Instant-Ink-3YM56AN%3AB084131T6G'},
@@ -113,17 +113,31 @@ function searchProducts({term='',brand='',model='',spec='',category='All'}={}){
  });
 }
 function buildQuery(term,brand,model,spec){return [term,brand,model,spec].map(clean).filter(Boolean).join(' ')}
-function searchUrl(query){const url=new URL('https://www.amazon.com/s');url.searchParams.set('k',query);return url.toString()}
+function searchUrl(query){const url=new URL('https://www.amazon.com/s');url.searchParams.set('k',query);url.searchParams.set('tag',ASSOCIATE_TAG);return url.toString()}
+// Search-result links are only offered where our own original buying guidance is relevant.
+const RELATED_GUIDES=[
+ {test:/\b(?:printer ink|ink cartridge|toner|inkjet)\b/,id:'printer-ink',advice:'Confirm the cartridge code, color and yield against the printer manual. Standard and XL cartridges are not identical.'},
+ {test:/\b(?:dewalt|milwaukee|power tool|cordless tool)\b.*\bbatter(?:y|ies)\b|\bbatter(?:y|ies)\b.*\b(?:dewalt|milwaukee|power tool|cordless tool)\b/,id:'power-tool-battery',advice:'Match the battery platform, voltage and part number before ordering; do not assume equal voltage guarantees compatibility.'},
+ {test:/\b(?:guitar|bass)\b.*\b(?:tuners?|tuning machines?|machine heads?)\b|\b(?:tuners?|tuning machines?|machine heads?)\b.*\b(?:guitar|bass)\b/,id:'guitar-tuners',advice:'For tuning machines, check the instrument type, shaft diameter, headstock layout, handedness and gear ratio. Electronic tuners are a different product type.'},
+ {test:/\b(?:air filter|hvac filter|furnace filter)\b/,id:'air-filters',advice:'Check nominal and actual filter dimensions and the MERV rating your system supports.'},
+ {test:/\b(?:laptop charger|laptop power adapter|notebook charger)\b/,id:'laptop-chargers',advice:'Check the exact laptop model, power requirement and connector type before selecting a charger.'},
+ {test:/\b(?:appliance replacement part|appliance part)\b/,id:'appliance-parts',advice:'Use the complete appliance model and revision to verify the replacement part number.'},
+ {test:/\busb[ -]c cables?\b/,id:'usb-c-cables',advice:'Check required charging wattage, data rate and video support instead of assuming all USB-C cables are interchangeable.'},
+ {test:/\b(?:guitar|bass)\b.*\bstrings?\b|\bstrings?\b.*\b(?:guitar|bass)\b/,id:'guitar-strings',advice:'Match instrument, string count, gauge and scale length. Guitar and bass sets are not interchangeable.'},
+ {test:/\bmonitor (?:arm|mount)\b/,id:'monitor-mounts',advice:'Check VESA mounting dimensions, monitor weight and desk mounting compatibility.'},
+ {test:/\b(?:equipment case|storage case)\b/,id:'storage-cases',advice:'Measure actual usable interior space and compare it with your equipment dimensions.'}
+];
+function relatedGuide(query){return RELATED_GUIDES.find(g=>g.test.test(canonical(query)))||null}
 function productUrl(asin){
  if(!/^[A-Z0-9]{10}$/.test(asin))throw new Error('Invalid ASIN');
- const url=new URL('https://www.amazon.com/dp/'+asin);
+ const url=new URL('https://www.amazon.com/dp/'+asin+'/ref=nosim');
  if(ASSOCIATE_TAG)url.searchParams.set('tag',ASSOCIATE_TAG);
  return url.toString();
 }
 const emptySearch=()=>({term:'',brand:'',model:'',spec:'',category:'All'});
 let active=emptySearch(), activeCategory='All', hasSearched=false;
 const element=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n};
-function externalLink(label,url,cls){const a=element('a',cls,label);a.href=url;a.target='_blank';a.rel=ASSOCIATE_TAG?'noopener sponsored':'noopener';return a}
+function externalLink(label,url,cls,sponsored=false){const a=element('a',cls,label);a.href=url;a.target='_blank';a.rel=sponsored?'noopener sponsored':'noopener';return a}
 function card(p){
  const item=element('article','product');
  const head=element('div','product-top');
@@ -131,7 +145,7 @@ function card(p){
  item.append(element('h3','product-title',p.name));
  const model=element('p','model');model.append(element('span','model-label','Model / part'),element('strong','',p.model));item.append(model);
  const specList=element('div','product-specs');for(const s of p.specs)specList.append(element('span','spec-chip',s));item.append(specList);
- const foot=element('div','product-foot');foot.append(externalLink('View product on Amazon ↗',productUrl(p.asin),'btn product-link'));
+ const foot=element('div','product-foot');foot.append(externalLink('View on Amazon (paid link) ↗',productUrl(p.asin),'btn product-link',true));
  const ref=element('details','product-reference');ref.append(element('summary','','Product reference'));
  const body=element('div','reference-body');body.append(element('p','','Amazon listing ID: '+p.asin),externalLink('Product information ↗',p.source,''));if(p.idSource)body.append(externalLink('Listing ID reference ↗',p.idSource,''));ref.append(body);foot.append(ref);item.append(foot);
  return item;
@@ -153,9 +167,17 @@ function render(){
  $('emptyTitle').textContent=hasSearched?'No matching product in our catalog.':'No products in this category.';
  $('emptyText').textContent=hasSearched?'We won’t substitute another brand, part or specification. Our catalog is limited; this does not mean the item is unavailable elsewhere.':'Select another category to browse all available catalog entries.';
  $('fallback').hidden=!hasSearched;
- if(hasSearched)$('fallbackLink').href=searchUrl(query);
+ if(hasSearched){
+  const guide=relatedGuide(query);
+  $('guideFallback').hidden=!guide;
+  $('copyFallback').hidden=!!guide;
+  $('fallbackQuery').value=query;
+  $('copyStatus').textContent='';
+  if(guide){$('guideAdvice').textContent=guide.advice;$('guideLink').href='#'+guide.id;$('fallbackLink').href=searchUrl(query);}
+  else{$('fallbackLink').removeAttribute('href');$('guideLink').removeAttribute('href');}
+ }
  $('clear').hidden=!hasSearched&&activeCategory==='All';
- $('affiliateDisclosure').textContent=ASSOCIATE_TAG?'As an Amazon Associate I earn from qualifying purchases. Links may earn us a commission.':'Amazon links are not affiliated yet. Prices, stock and seller details are confirmed on Amazon.';
+
 }
 function runSearch(scroll=true){
  active={term:$('term').value,brand:$('brand').value,model:$('model').value,spec:$('spec').value,category:'All'};
@@ -164,6 +186,7 @@ function runSearch(scroll=true){
  }
  $('error').hidden=true;hasSearched=true;activeCategory='All';render();if(scroll)$('catalog').scrollIntoView({behavior:'smooth',block:'start'});
 }
+$('copyQuery').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('fallbackQuery').value);$('copyStatus').textContent='Copied.'}catch{$('fallbackQuery').focus();$('fallbackQuery').select();$('copyStatus').textContent='Select and copy the search text.'}});
 $('searchForm').addEventListener('submit',e=>{e.preventDefault();runSearch()});
 $('clear').addEventListener('click',()=>{$('searchForm').reset();active=emptySearch();hasSearched=false;activeCategory='All';$('error').hidden=true;render()});
 function template(btn){
