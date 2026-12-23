@@ -1,0 +1,57 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const html=fs.readFileSync('shop/index.html','utf8'),code=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const nodes={};
+function make(tag){return {tag,children:[],attrs:{},handlers:{},value:'',textContent:'',hidden:false,dataset:{},append(...c){this.children.push(...c)},replaceChildren(...c){this.children=c},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this[k];delete this.attrs[k]},addEventListener(type,fn){this.handlers[type]=fn},scrollIntoView(){},focus(){},reset(){for(const id of ['term','brand','model','spec'])nodes[id].value=''}}}
+function node(id){return nodes[id]??=make(id)}
+const context=vm.createContext({URL,console,document:{getElementById:node,createElement:make,querySelectorAll(){return []}}});
+vm.runInContext(code,context);
+for(const id of ['term','brand','model','spec'])node(id);
+const evaluate=s=>vm.runInContext(s,context);
+const search=q=>JSON.parse(evaluate('JSON.stringify(searchProducts('+JSON.stringify(q)+').map(x=>x.model))'));
+assert.equal(evaluate('CATALOG.length'),17);
+assert.equal(nodes.catalogGrid.children.length,17);
+assert.deepEqual(search({term:'battery',brand:'DEWALT',spec:'5 Ah'}),['DCB205']);
+assert.deepEqual(search({term:'battery',brand:'DEWALT',spec:'5.0Ah'}),['DCB205']);
+assert.deepEqual(search({term:'battery',brand:'Milwaukee',model:'48-11-2420'}),['48-11-2420']);
+assert.deepEqual(search({term:'battery',brand:'DEWALT',model:'DCB205-2'}),[]);
+assert.deepEqual(search({term:'DEWALT DCB205-2 battery'}),[]);
+assert.deepEqual(search({term:'battery',brand:'Milwaukee',spec:'20V'}),[]);
+assert.deepEqual(search({term:'microphone',brand:'Shure',model:'SM58'}),['SM58-LC']);
+assert.deepEqual(search({term:'microphone',brand:'Shure',model:'SM5'}),[]);
+assert.deepEqual(search({term:'battery',brand:'Shure'}),[]);
+assert.deepEqual(search({term:'HP 67 black ink'}),['3YM56AN']);
+assert.deepEqual(search({term:'HP 67XL black ink'}),['3YM57AN']);
+assert.deepEqual(search({term:'ink cartridge',brand:'HP',model:'67XL'}),['3YM57AN']);
+assert.deepEqual(search({term:'guitar strings',brand:'Ernie Ball',spec:'9–42'}),['P02223']);
+assert.deepEqual(search({term:'guitar strings',brand:"D'Addario",spec:'9-42'}),['EXL120']);
+assert.deepEqual(search({term:'bass tuning machines',brand:'Graph Tech',spec:'left-handed 6 string'}),[]);
+assert.deepEqual(search({term:'electric guitar tuning machines',brand:'GraphTech',spec:'right-handed'}),['PRL-8721-C0']);
+assert.deepEqual(search({term:'air filter',spec:'20 x 25 x 1 MERV 13'}),['UT03-2PK-1E']);
+assert.deepEqual(search({term:'air filter',spec:'25x20x1 MERV 13'}),[]);
+assert.deepEqual(search({term:'air filter',spec:'20x25x1 MERV 8'}),[]);
+assert.deepEqual(search({term:'<script>alert(1)</script>'}),[]);
+assert.deepEqual(search({term:'*'}),[]);
+const records=JSON.parse(evaluate('JSON.stringify(CATALOG)'));
+assert.equal(new Set(records.map(r=>r.asin)).size,records.length);
+for(const p of records){
+ const url=new URL(evaluate('productUrl('+JSON.stringify(p.asin)+')'));
+ assert.equal(url.hostname,'www.amazon.com');assert.equal(url.pathname,'/dp/'+p.asin+'/ref=nosim');assert.equal(url.searchParams.get('tag'),'findexactly-20');
+ assert.equal(new URL(p.source).protocol,'https:');
+}
+nodes.term.value='battery';nodes.brand.value='DEWALT';nodes.spec.value='5 Ah';nodes.searchForm.handlers.submit({preventDefault(){}});
+assert.equal(nodes.catalogGrid.children.length,1);assert.equal(nodes.catalogCount.textContent,'1 matching product');assert.equal(nodes.empty.hidden,true);assert.equal(nodes.fallback.hidden,false);
+assert.equal(nodes.guideFallback.hidden,false);assert.equal(new URL(nodes.fallbackLink.href).searchParams.get('tag'),'findexactly-20');assert.equal(new URL(nodes.fallbackLink.href).searchParams.get('k'),'battery DEWALT 5 Ah');
+assert.equal(nodes.catalogGrid.children[0].children.at(-1).children[0].rel,'noopener sponsored');
+assert(nodes.catalogGrid.children[0].children.at(-1).children[0].textContent.includes('paid link'));
+nodes.brand.value='Shure';nodes.searchForm.handlers.submit({preventDefault(){}});
+assert.equal(nodes.catalogGrid.children.length,0);assert.equal(nodes.empty.hidden,false);
+assert.equal(nodes.emptyTitle.textContent,'No matching product in our catalog.');
+assert.equal(nodes.guideFallback.hidden,true);assert.equal(nodes.copyFallback.hidden,false);assert.equal(nodes.fallbackQuery.value,'battery Shure 5 Ah');assert.equal(nodes.fallbackLink.href,undefined);
+nodes.clear.handlers.click();assert.equal(nodes.catalogGrid.children.length,17);assert.equal(nodes.fallback.hidden,true);
+nodes.categories.children.find(b=>b.textContent==='Tool batteries').handlers.click();assert.equal(nodes.catalogGrid.children.length,4);
+assert.equal((html.match(/<article class="article"/g)||[]).length,10);
+for(const id of [...html.matchAll(/href="#([\w-]+)"/g)].map(m=>m[1]))assert(html.includes('id="'+id+'"'),'missing anchor '+id);
+assert(!/\b(?:localStorage\.|sessionStorage\.|XMLHttpRequest|sendBeacon\()/.test(code));
+assert.equal(evaluate('LIVE_SEARCH_ENDPOINT'),'');
+assert(html.includes('As an Amazon Associate I earn from qualifying purchases.'));
+console.log('PASS: 17 tagged exact product links, strict filters, paid-link disclosures, related-guide fallback links, unsupported criteria copy-only fallback, categories, and guides.');
