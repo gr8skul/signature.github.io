@@ -1,0 +1,43 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path');
+(async()=>{
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+try{
+const page=await browser.newPage({viewport:{width:1280,height:980}});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));const external=[];page.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url())});
+await page.goto('file://'+path.resolve(__dirname,'index.html'));
+assert.equal(await page.locator('#cards article').count(),6);
+assert.deepEqual(await page.locator('#stats strong').allTextContents(),['1','1','3','1']);
+await page.getByRole('button',{name:'Native 4K webcam',exact:true}).click();
+await page.getByRole('button',{name:'Excluded (1)'}).click();
+assert.equal(await page.locator('#cards article').count(),1);
+assert.match(await page.locator('#cards').innerText(),/1080|1920/);
+await page.locator('article summary').first().click();
+assert.match(await page.locator('article').innerText(),/3840 × 2160/);
+assert.match(await page.locator('article').innerText(),/Output \/ supported resolution/);
+await page.getByRole('button',{name:'Milwaukee M18 5 Ah',exact:true}).click();
+assert.deepEqual(await page.locator('#stats strong').allTextContents(),['1','1','1','3']);
+await page.getByRole('button',{name:'Paste a listing',exact:true}).click();
+await page.getByRole('button',{name:'Load a tricky example'}).click();
+assert.equal(await page.locator('#cards article').count(),1);
+assert.match(await page.locator('#cards article').innerText(),/Excluded/);
+await page.locator('#listing').fill('Category: Battery\nBrand: Milwaukee\nModel: TEST-A\nPlatform: M18\nVoltage: 18V\nCapacity: 5Ah\n<script>alert(1)</script>');
+await page.locator('#reference').fill('Category: Battery\nBrand: Milwaukee\nModel: TEST-A\nPlatform: M18\nVoltage: 18V\nCapacity: 5Ah');
+await page.getByRole('button',{name:'Check product matches'}).click();
+assert.match(await page.locator('#cards article').innerText(),/Reference match/);
+assert.equal(await page.locator('#cards script').count(),0);
+await page.locator('#reference').fill('Category: Battery\nBrand: Milwaukee\nModel: TEST-B\nPlatform: M18\nVoltage: 18V\nCapacity: 5Ah');
+await page.getByRole('button',{name:'Check product matches'}).click();
+assert.match(await page.locator('#cards article').innerText(),/Listing claim only/);
+await page.locator('#spec-ah').fill('nonsense');
+await page.getByRole('button',{name:'Check product matches'}).click();
+assert.match(await page.locator('#fieldError').innerText(),/valid battery capacity/);
+await page.getByRole('button',{name:'Sample catalog',exact:true}).click();
+await page.getByRole('button',{name:'Native 4K webcam',exact:true}).click();
+await page.screenshot({path:'/tmp/find-exactly-desktop.png',fullPage:true});
+await page.setViewportSize({width:390,height:844});
+await page.screenshot({path:'/tmp/find-exactly-mobile.png',fullPage:true});
+assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+console.log('PASS: desktop/mobile, presets, filters, evidence expansion, pasted listing, identity mismatch, input validation, safe text rendering, no external requests, no overflow.');
+}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});
